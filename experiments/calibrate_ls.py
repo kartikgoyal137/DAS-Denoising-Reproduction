@@ -1,7 +1,7 @@
 """Choose the local-similarity smoothing window (report Section 3).
 
 The paper does not state the window. We grid-search it on the authors' trained eq-36
-model (output from experiments/tf_reference.py) and pick the setting that reproduces
+model (its saved output, results/ls_calibration/denoised.npy) and pick the setting that reproduces
 the paper's LS of 0.166. The choice, rect=(5, 5, 1) with 20 iterations, is frozen in
 dasdip/metrics.py and used for every LS value in the report.
 

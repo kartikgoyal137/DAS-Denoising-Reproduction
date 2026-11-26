@@ -62,14 +62,6 @@ modal run -m experiments.run_early_stopping   # 16 runs  -> results/early_stoppi
 
 Then run the commands from step 2. A run that is already in `results/final/runs.jsonl` is skipped, so delete that folder to start over. Because cuDNN training on GPUs is not bit-for-bit deterministic, new runs can differ from ours in the last digit. The seed-to-seed spread is reported in the tables.
 
-**LS calibration (optional).** This step runs the authors' trained Keras model and needs TensorFlow in a separate environment (Python 3.11):
-
-```bash
-python3.11 -m venv .venv-tf && .venv-tf/bin/pip install -r requirements-tf.txt
-.venv-tf/bin/python -m experiments.tf_reference   # -> results/ls_calibration/denoised.npy
-python -m experiments.calibrate_ls                # grid of smoothing windows
-```
-
 ---
 
 ## Where each result in the report comes from
@@ -77,7 +69,7 @@ python -m experiments.calibrate_ls                # grid of smoothing windows
 | Report | Script | Saved results |
 |---|---|---|
 | Sec. 3, Table 1, Figs. 4-6: twelve real FORGE records, MSE vs Huber | `experiments/run_experiments.py`, `experiments/analyze_experiments.py` | `results/final/` |
-| Sec. 3: choice of the local-similarity window | `experiments/tf_reference.py`, `experiments/calibrate_ls.py` | `results/ls_calibration/` |
+| Sec. 3: choice of the local-similarity window | `experiments/calibrate_ls.py` | `results/ls_calibration/` |
 | Sec. 4, Table 2, Figs. 7-8: fifteen synthetic records, SNR during training | `experiments/run_experiments.py`, `experiments/analyze_experiments.py` | `results/final/` |
 | Sec. 4.1: stopping at epoch 5 on real records | `experiments/run_early_stopping.py`, `experiments/analyze_early_stopping.py` | `results/early_stopping/` |
 | Sec. 5.1, Figs. 9-10: Huber loss | `experiments/run_experiments.py` | `results/final/` |
@@ -101,7 +93,7 @@ Unsupervised-DAS-Denoising/
 │   ├── prepare_inputs.py
 │   ├── run_experiments.py   + analyze_experiments.py
 │   ├── run_early_stopping.py + analyze_early_stopping.py
-│   └── tf_reference.py      + calibrate_ls.py
+│   └── calibrate_ls.py
 ├── paper/                   report.tex, report.pdf, make_figures.py, figures/
 ├── results/                 saved outputs of every run in the report
 │   ├── inputs/              the 13 records as .npy
@@ -112,11 +104,9 @@ Unsupervised-DAS-Denoising/
 ├── data_ext/                other FORGE records (downloaded on demand)
 │
 │   original code from the authors' repository (unchanged):
-├── model_torch.py, model.py the attention DIP network (PyTorch and Keras)
+├── model_torch.py           the attention DIP network (PyTorch)
 ├── utils.py                 patching, kurtosis, local similarity, colour map
-├── USL_DIP_FORGE_EQ36_*.ipynb  their training / prediction notebooks
-├── model/                   their trained eq-36 model (used for the LS calibration)
-└── requirements-original.txt   their environment for the notebooks
+└── USL_DIP_FORGE_EQ36_*_Torch.ipynb  their training / prediction notebooks (PyTorch)
 ```
 
 Our code reuses the authors' network (`model_torch.DIPAutoencoder1D`) and helpers (`utils.py`) directly, so the architecture and patching are the same as in their release.
