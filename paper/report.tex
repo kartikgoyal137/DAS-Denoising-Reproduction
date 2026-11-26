@@ -1,0 +1,254 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.4em}
+\definecolor{blu}{HTML}{1F5FBF}
+\definecolor{rd}{HTML}{C8322B}
+
+\title{Denoising DAS Borehole Data with a Deep Image Prior:\\ \large Reproduction on More Data, and Our Own Ablations}
+\author{Kartik Goyal \and Arya Talera}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\section{What the paper is about}
+
+Our project is based on \emph{Unsupervised Deep Learning for DAS-VSP Denoising Using Attention-Based Deep Image Prior} by Cui, Waheed and Chen (IEEE TGRS, 2025).
+
+The data comes from distributed acoustic sensing, or DAS. You lower an optical fibre into a borehole and shine laser pulses down it, and every metre of fibre acts like a seismic sensor. When an earthquake wave passes the well, each sensor (a \emph{channel}) records a time series called a \emph{trace}. Put all the traces next to each other and you get an image: time going down, depth going across. A wave shows up as a slanted line, because it reaches the deeper channels a little later.
+
+The problem is noise, and DAS has some unusual kinds of it. We drew the main ones in Fig.~\ref{fig:noise} because they come up again and again later. Random noise is the usual speckle. Horizontal noise is when something shakes every channel at the same moment, so you get a line straight across. Vertical noise is a bad channel that is noisy for the whole recording. Coupling noise is ringing from cable that isn't pressed firmly against the borehole wall, and erratic noise is short, very strong spikes. Panel (h) shows what this does to a single trace: the three wavelets we actually care about are basically buried.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{noise_types.png}
+\caption{The noise types in DAS data, drawn on a toy example. (a) Three clean seismic arrivals. (b)--(f) Each kind of noise on its own. (g) Everything added together, which is roughly what a real record looks like. (h) One trace before and after the noise.}
+\label{fig:noise}
+\end{figure}
+
+Normally you'd train a denoiser on pairs of noisy and clean data. For real DAS recordings the clean version doesn't exist, which is why the paper uses a \textbf{Deep Image Prior} (DIP). The idea is surprisingly simple. You train a network to output its own noisy input. Given enough time it would learn to copy everything, noise included. But convolutional networks learn smooth, repeated patterns (like a wave crossing many channels) much faster than random noise. So if you stop training at the right point, the output contains mostly signal. No clean labels needed.
+
+The paper builds a pipeline around this idea (Fig.~\ref{fig:pipe}). The record is cut into small overlapping $24\times24$ patches, so one recording becomes tens of thousands of training samples. Each patch gets a \emph{kurtosis} score, which measures how ``spiky'' its values are. Pure noise looks Gaussian and scores low, while a patch with a seismic wavelet in it scores higher, so the paper throws away the lowest-scoring patches before training. The network then learns to reproduce the remaining patches, and at the end all patches are predicted and stitched back together.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{orig_fig1.png}
+\caption{The paper's workflow: patching, kurtosis-based selection, network, unpatching. From Cui et al.\ (2025), Fig.~1.}
+\label{fig:pipe}
+\end{figure}
+
+The network itself (Fig.~\ref{fig:arch}) is a U-Net-style encoder--decoder made of 1-D convolutions. The encoder squeezes the data down from 128 to 32 to 8 filters, which acts as a bottleneck, and the decoder builds it back up. Attention blocks on the skip connections are meant to let the network weigh up which features matter. Training uses Adam and the mean-squared error between the output and the noisy input.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{orig_fig3.png}
+\caption{The network architecture. From Cui et al.\ (2025), Fig.~3.}
+\label{fig:arch}
+\end{figure}
+
+\paragraph{How results are measured.} Two numbers come up in this report. On real data there's no clean answer, so the paper uses \textbf{local similarity} (LS): it compares the denoised output with the part that was removed. If the removed part still looks like the output, some signal was thrown away with the noise. Lower is better. On synthetic data, where we do know the clean signal, we use the \textbf{signal-to-noise ratio},
+\[ \text{SNR} = 10\log_{10}\frac{\text{energy of clean signal}}{\text{energy of (output} - \text{clean signal)}}\ \text{dB}. \]
+Higher is better. 0\,dB means the error is as strong as the signal, and every extra 10\,dB makes the error ten times weaker. We also report how much of the record's energy the method removed.
+
+\section{Our setup}
+
+We reimplemented the paper's pipeline in PyTorch: $24\times24$ patches with a step of 6, the kurtosis filter that drops 20\% of patches, the attention network from Fig.~\ref{fig:arch}, Adam with the learning rate of 0.001 from the paper's Table~I, and 50 epochs. The record is arranged as time by channel throughout, as in the workflow of Fig.~\ref{fig:pipe}. We call this the \textbf{MSE} version, since it uses the paper's loss. Our one change to training is the \textbf{Huber} version, which is identical except for the loss (Section~\ref{sec:huber}). Every result is averaged over 3 or 5 training runs with different random seeds.
+
+All the training runs in this report, 182 of them, ran on one NVIDIA H100 through Modal. A single run takes about 20 seconds there, so the whole set took about an hour of GPU time.
+
+\section{Real earthquake records}
+
+The paper tests on two earthquakes recorded at the Utah FORGE geothermal site (\texttt{eq-36} and \texttt{eq-68}). The same public archive has 82 earthquake records from that well, each 960 channels by 2000 samples, which is one second of data. We looked through all 82 and picked ten more that the paper didn't use. We sorted the twelve records into three groups by how strong the earthquake is. In the \emph{strong} records the arrivals are obvious even in the raw data. In the \emph{moderate} ones you can see them once you know where to look. In the \emph{weak} ones they are barely above the noise. We ran both versions on all twelve, three seeds each. Table~\ref{tab:real} has the numbers and Fig.~\ref{fig:realls} shows the LS values side by side.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{llccccc}
+\toprule
+ & & LS in & \multicolumn{2}{c}{LS (lower is better)} & \multicolumn{2}{c}{Energy removed} \\
+Group & Record & the paper & MSE & Huber & MSE & Huber \\
+\midrule
+strong & \texttt{eq-3} & -- & 0.074 & \textbf{0.056} & 6\% & 9\% \\
+ & \texttt{eq-23} & -- & 0.172 & \textbf{0.155} & 24\% & 30\% \\
+ & \texttt{eq-71} & -- & 0.161 & \textbf{0.118} & 20\% & 37\% \\
+ & \texttt{eq-75} & -- & 0.151 & \textbf{0.130} & 17\% & 21\% \\
+\midrule
+moderate & \texttt{eq-10} & -- & 0.143 & \textbf{0.107} & 19\% & 30\% \\
+ & \texttt{eq-20} & -- & 0.123 & \textbf{0.097} & 20\% & 27\% \\
+ & \texttt{eq-32} & -- & 0.172 & \textbf{0.154} & 20\% & 27\% \\
+ & \texttt{eq-36} & 0.166 & 0.171 & 0.171 & 22\% & 23\% \\
+ & \texttt{eq-68} & 0.109 & 0.125 & \textbf{0.088} & 18\% & 28\% \\
+\midrule
+weak & \texttt{eq-1} & -- & 0.047 & \textbf{0.029} & 9\% & 54\% \\
+ & \texttt{eq-44} & -- & 0.182 & \textbf{0.168} & 22\% & 25\% \\
+ & \texttt{eq-62} & -- & 0.155 & \textbf{0.145} & 18\% & 21\% \\
+\bottomrule
+\end{tabular}
+\caption{All twelve FORGE records after 50 epochs, mean over 3 seeds. The seed-to-seed spread in LS is 0.002 or less everywhere.}
+\label{tab:real}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{real_ls.png}
+\caption{Local similarity on the twelve FORGE records, MSE against Huber, mean and spread over 3 seeds. The dotted line is the paper's value on \texttt{eq-36}.}
+\label{fig:realls}
+\end{figure}
+
+On the paper's own records the MSE version lands close to the published numbers: 0.171 against 0.166 on \texttt{eq-36}, and 0.125 against 0.109 on \texttt{eq-68}. On the ten new records it stays in the same range, between 0.05 and 0.18. One thing to know about these numbers: the paper doesn't say which smoothing window it used for LS. We chose the window once, so that the authors' own trained model gave the paper's value on \texttt{eq-36}, and kept it fixed for everything else.
+
+How strong the earthquake is doesn't predict LS very well. The lowest values come from \texttt{eq-3} (strong) and \texttt{eq-1} (weak), and the group averages are close: 0.139, 0.147 and 0.128 for strong, moderate and weak with MSE. What LS mostly reflects is the noise in a given record, since that decides how much there is to remove and how much of it looks like signal.
+
+Figure~\ref{fig:repro} shows what the method does on \texttt{eq-75}, and Fig.~\ref{fig:gallery} shows one record from each group with both losses. In all of them the removed part is mostly vertical stripes from noisy channels, and the earthquake arrivals stay in the output. The method removes only a modest share of the energy, around 20\%, and leaves most of the horizontal noise in place. On \texttt{eq-44}, the weak record, a little of the event at trace 800 and 0.53\,s shows up in the MSE removed panel. With Huber it is much fainter.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{repro_eq75.png}
+\caption{MSE version on \texttt{eq-75}, a record not used in the paper (seed 42).}
+\label{fig:repro}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{real_gallery.png}
+\caption{One strong, one moderate and one weak record (seed 42). Each row uses one colour scale.}
+\label{fig:gallery}
+\end{figure}
+
+\section{Synthetic records at different noise levels}
+
+On real data there is no clean answer, so LS is the only score. To measure SNR directly we built synthetic records, and we built many of them so we could see how the method behaves as the noise level and the amount of seismic activity change.
+
+Each synthetic record starts from a real FORGE recording that contains no earthquake (\texttt{mic-105}), so the noise is real DAS noise with all its stripes and spikes. On top of it we added synthetic arrivals: Ricker wavelets between 30 and 90\,Hz, some along curved paths like microseismic events and some along straight lines like direct waves. We made three activity levels, with 2, 6 and 12 arrivals, and scaled the arrivals to five input SNRs: $-5$, 0, 5, 7.5 and 10\,dB. That gives 15 records (Fig.~\ref{fig:synthin}). We trained both versions on each one with three seeds and measured SNR at ten points during training.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{synth_inputs.png}
+\caption{The synthetic test records. Rows: low, medium and high seismic activity (2, 6 and 12 arrivals). Columns: the clean arrivals, then the noisy record at four of the five input SNRs. The 7.5\,dB records are not shown.}
+\label{fig:synthin}
+\end{figure}
+
+\subsection{SNR during training}
+
+The whole DIP idea depends on the network learning signal before noise, and here we can watch that happen. Figure~\ref{fig:epochs} follows the medium-activity records through training. Every curve rises in the first few epochs and then slowly falls as the network starts to copy the noise too. The lower the input SNR, the earlier the peak. At $-5$\,dB the best point is the very first epoch, where SNR is already up from $-5$ to $3.3$\,dB, a gain of 8\,dB. By epoch 50 it is back at $-3.7$\,dB. At 10\,dB the peak comes at epoch 3 to 5, at $15.2$\,dB.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{epochs.png}
+\caption{Output SNR during training on the medium-activity records, MSE version. Line = mean over 3 seeds, shading = range, dotted line = input SNR in the same colour.}
+\label{fig:epochs}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lccccc}
+\toprule
+Input SNR & $-5$\,dB & 0\,dB & 5\,dB & 7.5\,dB & 10\,dB \\
+\midrule
+After 50 epochs & $-3.7$ & 1.1 to 1.3 & 6.0 to 6.3 & 8.4 to 9.1 & 10.6 to 11.7 \\
+At the best epoch & 3.0 to 3.8 & 6.2 to 7.2 & 9.1 to 12.1 & 11.0 to 14.1 & 12.6 to 16.4 \\
+Best epoch & 1 & 1 to 2 & 1 to 3 & 2 to 3 & 3 to 7 \\
+\bottomrule
+\end{tabular}
+\caption{Output SNR (dB) of the MSE version. Each range spans the three activity levels, mean over 3 seeds; low activity is the bottom of each range and high activity the top.}
+\label{tab:snr}
+\end{table}
+
+Table~\ref{tab:snr} sums this up over all fifteen records. After the full 50 epochs the method adds a steady 1.2 to 1.7\,dB at every noise level. At the best epoch it adds far more: 2.6 to 8.8\,dB over the input, with the biggest gains on the noisiest records. Busier records do better at the peak: at 10\,dB input the 12-arrival record reaches 16.4\,dB and the 2-arrival record 12.6\,dB. That fits the DIP picture, since more coherent structure gives the network more to latch onto early. The method also keeps the signal well. At epoch 50 the output contains 90\% to 100\% of the true arrivals in every case.
+
+So the right moment to stop depends on the noise level, which we can't measure on real data. We tried it anyway on four of the real records (\texttt{eq-75}, \texttt{eq-20}, \texttt{eq-36}, \texttt{eq-68}), stopping at epoch 5 instead of 50. LS got worse on all four, for example from 0.153 to 0.195 on \texttt{eq-75} and from 0.171 to 0.220 on \texttt{eq-36}. The early output still contains a lot of noise, and some of that noise looks like the removed part, which LS penalises. So the clear early peak on synthetic data did not turn into a better LS score on real data, and we kept 50 epochs everywhere else.
+
+\section{Our ablations}
+
+\subsection{Huber loss}
+\label{sec:huber}
+
+The paper trains with mean-squared error, which punishes big errors very hard, and DAS data has a lot of big spikes. The Huber loss behaves like MSE for small errors and grows only linearly for large ones, so we expected the network to stop chasing spikes and leave them in the removed part.
+
+It helped almost everywhere. On the synthetic records Huber gave a higher SNR at epoch 50 in 44 of the 45 paired runs (15 records times 3 seeds), and in all three seeds for 14 of the 15 records. Figure~\ref{fig:synthsnr} shows the size of the gain. It is largest on the noisiest data, about $+0.3$ to $+0.4$\,dB at $-5$ and 0\,dB, and shrinks to between 0 and $+0.15$\,dB at 10\,dB. That is the pattern we expected, since the noisier the record, the more spikes there are to chase. The one run where Huber lost was on the cleanest, quietest record (2 arrivals, 10\,dB), by 0.27\,dB.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{synth_snr.png}
+\caption{(a) Output SNR after 50 epochs against input SNR, for each activity level and both losses. (b) Huber minus MSE, mean over 3 seeds.}
+\label{fig:synthsnr}
+\end{figure}
+
+On the real records the result is the same. Huber gave a lower LS on 11 of the 12 records and tied on \texttt{eq-36} (Table~\ref{tab:real}). The average over all twelve went from 0.140 to 0.118. Huber also removes more energy. On most records that means 5 to 10 more percentage points, mostly vertical noise. \texttt{eq-1} is the extreme case, at 54\% against 9\%. Looking at it, almost all of the difference is one very strong burst of erratic noise around trace 680. The MSE network reproduces the burst in its output, while the Huber network leaves it in the removed part, which is the behaviour the loss is designed for. Figure~\ref{fig:synthex} compares the two losses on synthetic records where the clean answer is known.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{synth_examples.png}
+\caption{Medium-activity synthetic records at 0\,dB (top) and 7.5\,dB (bottom), seed 42. SNR after 50 epochs is given in the titles.}
+\label{fig:synthex}
+\end{figure}
+
+One limit: Huber helps the network at epoch 50, not at its best epoch. The peak SNR values are almost the same for both losses (for example 12.91 against 12.95\,dB on the medium 7.5\,dB record). Our reading is that Huber slows down how fast the network learns the spiky part of the noise, so it matters most when training runs long, which is how the method is used on real data. We would keep it: it costs nothing and helped on 11 of 12 real records and in 44 of 45 synthetic runs.
+
+\FloatBarrier
+\subsection{Is the kurtosis filter doing anything?}
+
+The paper drops the 20\% of patches with the lowest kurtosis so that the network focuses on patches with signal in them. We wanted a control for this: what happens if we drop the same number of patches \emph{at random} instead? We ran both on \texttt{eq-75} and on the medium-activity 5\,dB synthetic record, five seeds each, changing nothing except which patches are dropped.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{llcc}
+\toprule
+Record & & Kurtosis (paper) & Random \\
+\midrule
+\texttt{eq-75} & Average kurtosis of kept patches & 6.53 & 5.14 \\
+ & LS (lower is better) & $0.151 \pm 0.001$ & $0.147 \pm 0.001$ \\
+ & Energy removed & 17\% & 18\% \\
+\midrule
+synthetic, 5\,dB & Average kurtosis of kept patches & 5.44 & 4.24 \\
+ & SNR after 50 epochs & $6.26 \pm 0.05$\,dB & $6.67 \pm 0.05$\,dB \\
+ & SNR at the best epoch & $10.75$\,dB & $12.38$\,dB \\
+\bottomrule
+\end{tabular}
+\caption{Kurtosis selection against random selection, mean $\pm$ spread over 5 seeds, MSE version.}
+\label{tab:kurt}
+\end{table}
+
+The filter does keep spikier patches, but random selection did slightly better on both records (Table~\ref{tab:kurt}). On \texttt{eq-75} the difference is small: LS 0.147 against 0.151, and the two outputs look almost identical (Fig.~\ref{fig:kurt}). On the synthetic record, where we can measure SNR, random selection was ahead by 0.4\,dB at epoch 50 and by 1.6\,dB at the best epoch, consistently across all five seeds.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{kurt_vs_random.png}
+\caption{\texttt{eq-75}, seed 42: kurtosis selection (a, c) and random selection (b, d).}
+\label{fig:kurt}
+\end{figure}
+
+We think the reason is that in DAS data the spikiest patches are often the ones full of erratic noise and bad channels, not the ones with clean arrivals, so ``high kurtosis'' isn't the same as ``has signal''. Dropping the low-kurtosis patches then tilts training towards noise. On these two records the filter's real benefit is that training runs on 20\% fewer patches.
+
+\section{What we take away from this}
+
+The method works on a much wider set of data than the paper shows. On twelve FORGE records, ten of them new, it gives LS values in the same range as the paper's, and it keeps the earthquake arrivals while removing mostly bad-channel noise. On fifteen synthetic records covering $-5$ to 10\,dB and 2 to 12 arrivals, it keeps 90\% to 100\% of the true signal and adds 1.2 to 1.7\,dB after a full training run.
+
+The ``signal first, noise later'' behaviour of DIP is very clear on synthetic data. Stopping at the right epoch would add another 2 to 7.5\,dB on top of the 50-epoch result, and the right epoch moves later as the data gets cleaner. Choosing it on real data, without a clean reference, is still an open problem for us.
+
+Of our two ablations, the Huber loss is the one we would keep. It improved the result in 44 of 45 synthetic runs and on 11 of 12 real records, with the largest gains on the noisiest data, and it costs nothing. Random patch selection did as well as or better than the kurtosis filter on both records we tried.
+
+Some limits. All SNR numbers come from synthetic arrivals on one noise record (\texttt{mic-105}); real arrivals are more complicated than Ricker wavelets. LS depends on a smoothing window that we had to choose ourselves. And the kurtosis comparison covers only two records.
+
+\section*{References}
+\small
+Y.~Cui, U.~B.~Waheed and Y.~Chen, ``Unsupervised deep learning for DAS-VSP denoising using attention-based deep image prior,'' \emph{IEEE Trans.\ Geosci.\ Remote Sens.}, vol.~63, 5904914, 2025.\\[0.3em]
+D.~Ulyanov, A.~Vedaldi and V.~Lempitsky, ``Deep image prior,'' \emph{Proc.\ CVPR}, 2018.\\[0.3em]
+P.~J.~Huber, ``Robust estimation of a location parameter,'' \emph{Ann.\ Math.\ Statist.}, vol.~35, no.~1, 1964.\\[0.3em]
+Y.~Chen and S.~Fomel, ``Random noise attenuation using local signal-and-noise orthogonalization,'' \emph{Geophysics}, vol.~80, no.~6, 2015.\\[0.3em]
+FORGE DAS records: \texttt{github.com/chenyk1990/dasdenoising-dataonly}.
+
+\end{document}
