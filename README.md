@@ -23,6 +23,18 @@ The two records used in the paper (`eq-36`, `eq-68`) are in `data/`. The other F
 
 All commands below are run from the `Unsupervised-DAS-Denoising/` folder.
 
+## Demo
+
+Train one model (Huber loss, one seed, 50 epochs) on one record and plot the noisy input, the denoised output and the removed part side by side. About 40 s on a laptop GPU.
+
+```bash
+python demo/demo.py                         # eq-36, seed 42 -> demo/demo_eq-36.png
+python demo/demo.py --ls                    # also print local similarity (lower is better)
+python demo/demo.py --record eq-75 --seed 43   # any FORGE record, any seed
+```
+
+It prints the number of patches kept by the kurtosis filter, the training loss and the share of energy removed. On `eq-36` it gives 23% removed and LS 0.171, as in Table 1 of the report.
+
 ## Run
 
 ### 1. Quick check: denoise one record (about 1 minute on a laptop GPU)

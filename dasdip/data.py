@@ -8,7 +8,6 @@ import sys
 import urllib.request
 from pathlib import Path
 
-import h5py
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +27,7 @@ def download_mat(name: str, dest: Path = ROOT / "data_ext") -> Path:
 
 
 def _load_mat(path: Path) -> np.ndarray:
+    import h5py
     with h5py.File(path, "r") as f:
         keys = [k for k in f.keys() if isinstance(f[k], h5py.Dataset) and f[k].ndim == 2]
         return np.asarray(f[max(keys, key=lambda k: f[k].size)])
