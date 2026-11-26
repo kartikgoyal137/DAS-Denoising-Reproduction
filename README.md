@@ -4,8 +4,6 @@ Kartik Goyal and Arya Talera
 
 We reproduce and extend Cui, Waheed and Chen, *Unsupervised Deep Learning for DAS-VSP Denoising Using Attention-Based Deep Image Prior* (IEEE TGRS 63, 5904914, 2025) on more data, and test two ablations: Huber loss instead of MSE, and random instead of kurtosis-based patch selection.
 
-**Report: [`paper/report.pdf`](paper/report.pdf)** (source: `paper/report.tex`).
-
 ---
 
 ## Setup
@@ -37,58 +35,29 @@ It prints the number of patches kept by the kurtosis filter, the training loss a
 
 ## Run
 
-### 1. Quick check: denoise one record (about 1 minute on a laptop GPU)
+### 1. Quick check: denoise one record (about 1 minute on a laptop GPU) : 
 
-```python
-from dasdip.data import load_record
-from dasdip.train import run_job
-from dasdip.metrics import local_similarity_mean
-
-noisy = load_record("eq-36")                     # (2000 time samples, 960 channels)
-r = run_job(noisy, seed=42, keep_epochs=(50,), loss="mse")   # or loss="huber"
-den = r["arrays"][50]
-print("energy removed:", r["snaps"][50]["removed"])          # ~0.22
-print("local similarity:", local_similarity_mean(den, noisy - den))  # ~0.171 (Table 1)
+```
+python test.py
 ```
 
-### 2. Rebuild the tables and figures from the saved results (no training)
+### 2. Rebuild the tables and figures from the saved results
 
 `results/` contains the outputs of every training run in the report, so the numbers and figures can be checked without training anything:
 
 ```bash
-python -m experiments.analyze_experiments     # Tables 1-3 -> results/final/summary.md
-python -m experiments.analyze_early_stopping  # Section 4.1 -> results/early_stopping/summary.md
-python -m experiments.calibrate_ls            # LS window choice -> printed table
 python paper/make_figures.py                  # all generated figures -> paper/figures/
 ```
 
 ### 3. Re-run the experiments from scratch
 
-The 182 training runs of the report ran on NVIDIA H100s through [Modal](https://modal.com) (about 20 s per run, one GPU-hour in total). This needs a Modal account (`modal setup` once).
+I ran these files on cloud GPU. You should run these according to your own setup.
 
 ```bash
 python -m experiments.prepare_inputs          # write the 13 records to results/inputs/
 modal run -m experiments.run_experiments      # 182 runs -> results/final/  (Sections 3, 4, 5)
-modal run -m experiments.run_early_stopping   # 16 runs  -> results/early_stopping/ (Section 4.1)
+python -m experiments.analyze_experiments
 ```
-
-Then run the commands from step 2. A run that is already in `results/final/runs.jsonl` is skipped, so delete that folder to start over. Because cuDNN training on GPUs is not bit-for-bit deterministic, new runs can differ from ours in the last digit. The seed-to-seed spread is reported in the tables.
-
----
-
-## Where each result in the report comes from
-
-| Report | Script | Saved results |
-|---|---|---|
-| Sec. 3, Table 1, Figs. 4-6: twelve real FORGE records, MSE vs Huber | `experiments/run_experiments.py`, `experiments/analyze_experiments.py` | `results/final/` |
-| Sec. 3: choice of the local-similarity window | `experiments/calibrate_ls.py` | `results/ls_calibration/` |
-| Sec. 4, Table 2, Figs. 7-8: fifteen synthetic records, SNR during training | `experiments/run_experiments.py`, `experiments/analyze_experiments.py` | `results/final/` |
-| Sec. 4.1: stopping at epoch 5 on real records | `experiments/run_early_stopping.py`, `experiments/analyze_early_stopping.py` | `results/early_stopping/` |
-| Sec. 5.1, Figs. 9-10: Huber loss | `experiments/run_experiments.py` | `results/final/` |
-| Sec. 5.2, Table 3, Fig. 11: kurtosis vs random selection | `experiments/run_experiments.py` | `results/final/` |
-| All generated figures | `paper/make_figures.py` | `paper/figures/` |
-
-`results/final/summary.md` and `results/early_stopping/summary.md` hold every number quoted in the report.
 
 ## Repository layout
 
@@ -103,9 +72,8 @@ Unsupervised-DAS-Denoising/
 ├── experiments/             scripts that produce the results in the report
 │   ├── config.py            records, SNRs, activity levels, seeds
 │   ├── prepare_inputs.py
-│   ├── run_experiments.py   + analyze_experiments.py
-│   ├── run_early_stopping.py + analyze_early_stopping.py
-│   └── calibrate_ls.py
+│   ├── run_experiments.py
+│   └── run_early_stopping.py
 ├── paper/                   report.tex, report.pdf, make_figures.py, figures/
 ├── results/                 saved outputs of every run in the report
 │   ├── inputs/              the 13 records as .npy
